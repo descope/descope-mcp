@@ -19,45 +19,63 @@ pip install descope-mcp
 
 ## Quick Start
 
+This example uses FastMCP's `DescopeProvider` as the server's auth layer. It validates the bearer token on every request, serves `/.well-known/oauth-protected-resource`, and returns a `401` that points MCP clients to Descope. Tools read the validated token from the request with `get_access_token()`, so the token never appears as a tool argument.
+
+```bash
+pip install descope-mcp fastmcp
+```
+
 ```python
-from mcp.server import FastMCP
+from fastmcp import FastMCP
+from fastmcp.server.auth.providers.descope import DescopeProvider
+from fastmcp.server.dependencies import get_access_token
 from descope_mcp import DescopeMCP, validate_token, require_scopes, get_connection_token
 
-# Initialize SDK
-DescopeMCP(
-    well_known_url="https://api.descope.com/your-project-id/.well-known/openid-configuration",
-    mcp_server_url="https://your-mcp-server.com"
-)
+# Your project's well-known URL, used by descope-mcp
+WELL_KNOWN_URL = "https://api.descope.com/your-project-id/.well-known/openid-configuration"
+# Your MCP server's well-known URL from its Discovery settings, used by DescopeProvider
+MCP_SERVER_CONFIG_URL = "https://api.descope.com/v1/apps/agentic/your-project-id/your-mcp-server-id/.well-known/openid-configuration"
+# Where your MCP server runs
+MCP_SERVER_URL = "https://your-mcp-server.com"
 
-mcp = FastMCP("my-server")
+DescopeMCP(well_known_url=WELL_KNOWN_URL, mcp_server_url=MCP_SERVER_URL)
+
+auth = DescopeProvider(config_url=MCP_SERVER_CONFIG_URL, base_url=MCP_SERVER_URL)
+mcp = FastMCP("my-server", auth=auth)
 
 @mcp.tool()
-async def get_calendar_events(mcp_access_token: str) -> str:
-    """Get calendar events - requires 'calendar.read' scope."""
-    # Validate token and check scopes.
-    # InsufficientScopeError is returned to the client as a tool error.
-    token_result = validate_token(mcp_access_token)
+async def get_calendar_events() -> str:
+    """Get calendar events. Requires the 'calendar.read' scope."""
+    access_token = get_access_token().token
+
+    # Check scopes. InsufficientScopeError is returned to the client as a tool error.
+    token_result = validate_token(access_token)
     require_scopes(token_result, ["calendar.read"])
 
-    # Get user ID and connection token
+    # Get a Google Calendar token for this user from Descope Connections
     user_id = token_result.get("sub") or token_result.get("userId")
     google_token = get_connection_token(
         user_id=user_id,
         app_id="google-calendar",
         scopes=["https://www.googleapis.com/auth/calendar"],
-        access_token=mcp_access_token
+        access_token=access_token,
     )
 
-    # Use token to call external API
+    # Use google_token to call the Google Calendar API
     return "Events retrieved"
+
+if __name__ == "__main__":
+    mcp.run(transport="http", port=8000)
 ```
+
+FastMCP serves the MCP endpoint at `/mcp`, so the protected resource metadata names `https://your-mcp-server.com/mcp` as the resource.
 
 ## Set up your Descope MCP Server (and get your `.well-known` URL)
 
 In Descope, create/configure your MCP server in **Agentic Identity Hub → MCP Servers → Settings**. Descope’s docs walk through the settings, including:
 
 - **MCP Server URL**: if set, this becomes the `aud` claim in access tokens (and should match the `mcp_server_url` you pass to this SDK).
-- **Discovery endpoints**: use the server’s discovery settings to copy the MCP Server **`.well-known` OpenID configuration URL** you pass as `well_known_url`.
+- **Discovery endpoints**: use the server’s discovery settings to copy the MCP Server **`.well-known` OpenID configuration URL** you pass to `DescopeProvider` as `config_url`. Pass your project's well-known URL (`https://api.descope.com/{project_id}/.well-known/openid-configuration`) to `DescopeMCP` as `well_known_url`.
 
 See: [Descope docs — MCP Server Settings](https://docs.descope.com/agentic-identity-hub/mcp-servers/settings)
 
@@ -84,11 +102,12 @@ The SDK provides scope validation that follows the MCP spec's [Runtime Insuffici
 ### Using require_scopes()
 
 ```python
+from fastmcp.server.dependencies import get_access_token
 from descope_mcp import validate_token, require_scopes
 
 @mcp.tool()
-def my_tool(mcp_access_token: str) -> str:
-    token_result = validate_token(mcp_access_token)
+def my_tool() -> str:
+    token_result = validate_token(get_access_token().token)
     require_scopes(token_result, ["read", "write"])
     return "Success"
 ```
