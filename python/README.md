@@ -230,6 +230,7 @@ The SDK automatically extracts the project ID from this URL when needed.
 
 ```bash
 export DESCOPE_MCP_WELL_KNOWN_URL="https://api.descope.com/your-project-id/.well-known/openid-configuration"
+export DESCOPE_MCP_SERVER_CONFIG_URL="https://api.descope.com/v1/apps/agentic/your-project-id/your-mcp-server-id/.well-known/openid-configuration"  # For DescopeProvider
 export MCP_SERVER_URL="https://your-mcp-server.com"
 export DESCOPE_MANAGEMENT_KEY="your-management-key"  # Optional
 ```
