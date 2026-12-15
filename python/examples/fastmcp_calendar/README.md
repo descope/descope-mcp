@@ -5,8 +5,7 @@ This example demonstrates how to protect MCP tools with Descope authentication a
 ## Prerequisites
 
 - Python 3.10 or higher
-- Descope project with an MCP Server configured (you’ll use its **`.well-known` URL** and **MCP Server URL**, plus your project's well-known URL)
-  - See: [Descope docs — MCP Server Settings](https://docs.descope.com/agentic-identity-hub/mcp-servers/settings)
+- Descope project with a [Resource](https://docs.descope.com/resources) of type MCP for this server. Set its identifier to `{MCP_SERVER_URL}/mcp` and add the `read` and `calendar.read` scopes.
 - Google Calendar API access (OAuth app configured in Descope)
 
 ## Setup
@@ -51,11 +50,10 @@ python fastmcp_example.py
 
 ## Configuration
 
-Set the following environment variables before running. The example uses two well-known URLs. `DESCOPE_MCP_WELL_KNOWN_URL` is your project's URL, which `descope-mcp` uses. `DESCOPE_MCP_SERVER_CONFIG_URL` is the URL from your MCP server's Discovery settings, which `DescopeProvider` uses.
+Set the following environment variables before running. The example uses Descope's project-level issuer, so it only needs your project ID. Set `DESCOPE_BASE_URL` too if you use a custom domain or another region.
 
 ```bash
-export DESCOPE_MCP_WELL_KNOWN_URL="https://api.descope.com/your-project-id/.well-known/openid-configuration"
-export DESCOPE_MCP_SERVER_CONFIG_URL="https://api.descope.com/v1/apps/agentic/your-project-id/your-mcp-server-id/.well-known/openid-configuration"
+export DESCOPE_PROJECT_ID="your-project-id"
 export MCP_SERVER_URL="https://your-mcp-server.com"
 export GOOGLE_CALENDAR_APP_ID="google-calendar"
 ```
@@ -63,8 +61,7 @@ export GOOGLE_CALENDAR_APP_ID="google-calendar"
 Or create a `.env` file in this directory:
 
 ```
-DESCOPE_MCP_WELL_KNOWN_URL=https://api.descope.com/your-project-id/.well-known/openid-configuration
-DESCOPE_MCP_SERVER_CONFIG_URL=https://api.descope.com/v1/apps/agentic/your-project-id/your-mcp-server-id/.well-known/openid-configuration
+DESCOPE_PROJECT_ID=your-project-id
 MCP_SERVER_URL=https://your-mcp-server.com
 GOOGLE_CALENDAR_APP_ID=google-calendar
 ```

@@ -21,6 +21,7 @@ if sdk_src.exists():
 
 from fastmcp import FastMCP
 from fastmcp.server.auth.providers.descope import DescopeProvider
+from fastmcp.server.auth.providers.jwt import JWTVerifier
 from fastmcp.server.dependencies import get_access_token
 
 from descope_mcp import (
@@ -50,25 +51,31 @@ def create_mcp_server():
     so the token is never a tool argument the model can see.
     """
 
+    project_id = os.getenv("DESCOPE_PROJECT_ID", "your-project-id")
+    descope_base_url = os.getenv("DESCOPE_BASE_URL", "https://api.descope.com")
+    mcp_server_url = os.getenv("MCP_SERVER_URL", "https://your-mcp-server.com")
+    # The MCP server's Resource identifier in Descope. FastMCP serves MCP at /mcp.
+    resource = f"{mcp_server_url}/mcp"
+
     # Initialize Descope SDK with the project's well-known URL
     DescopeMCP(
-        well_known_url=os.getenv(
-            "DESCOPE_MCP_WELL_KNOWN_URL",
-            "https://api.descope.com/your-project-id/.well-known/openid-configuration",
-        ),
-        mcp_server_url=os.getenv("MCP_SERVER_URL", "https://your-mcp-server.com"),
+        well_known_url=f"{descope_base_url}/{project_id}/.well-known/openid-configuration",
+        mcp_server_url=resource,
     )
 
     GOOGLE_CALENDAR_APP_ID = os.getenv("GOOGLE_CALENDAR_APP_ID", "google-calendar")
 
-    # FastMCP auth: configure Descope as the auth layer for your MCP server.
-    # DescopeProvider needs the MCP server's own well-known URL from its Discovery settings.
+    # FastMCP auth: Descope's project-level issuer is the authorization server.
+    # Tokens for this server carry its Resource identifier in `aud`.
     auth_provider = DescopeProvider(
-        config_url=os.getenv(
-            "DESCOPE_MCP_SERVER_CONFIG_URL",
-            "https://api.descope.com/v1/apps/agentic/your-project-id/your-mcp-server-id/.well-known/openid-configuration",
+        project_id=project_id,
+        descope_base_url=descope_base_url,
+        base_url=mcp_server_url,
+        token_verifier=JWTVerifier(
+            jwks_uri=f"{descope_base_url}/{project_id}/.well-known/jwks.json",
+            issuer=f"{descope_base_url}/v1/apps/{project_id}",
+            audience=resource,
         ),
-        base_url=os.getenv("MCP_SERVER_URL", "https://your-mcp-server.com"),
     )
     mcp = FastMCP(name="descope-calendar-server", auth=auth_provider)
 

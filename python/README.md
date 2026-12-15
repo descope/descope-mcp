@@ -28,19 +28,33 @@ pip install descope-mcp fastmcp
 ```python
 from fastmcp import FastMCP
 from fastmcp.server.auth.providers.descope import DescopeProvider
+from fastmcp.server.auth.providers.jwt import JWTVerifier
 from fastmcp.server.dependencies import get_access_token
 from descope_mcp import DescopeMCP, validate_token, require_scopes, get_connection_token
 
-# Your project's well-known URL, used by descope-mcp
-WELL_KNOWN_URL = "https://api.descope.com/your-project-id/.well-known/openid-configuration"
-# Your MCP server's well-known URL from its Discovery settings, used by DescopeProvider
-MCP_SERVER_CONFIG_URL = "https://api.descope.com/v1/apps/agentic/your-project-id/your-mcp-server-id/.well-known/openid-configuration"
-# Where your MCP server runs
+PROJECT_ID = "your-project-id"
+DESCOPE_BASE_URL = "https://api.descope.com"  # Or your custom domain
 MCP_SERVER_URL = "https://your-mcp-server.com"
+# Your MCP server's Resource identifier in Descope. FastMCP serves MCP at /mcp.
+RESOURCE = f"{MCP_SERVER_URL}/mcp"
 
-DescopeMCP(well_known_url=WELL_KNOWN_URL, mcp_server_url=MCP_SERVER_URL)
+DescopeMCP(
+    well_known_url=f"{DESCOPE_BASE_URL}/{PROJECT_ID}/.well-known/openid-configuration",
+    mcp_server_url=RESOURCE,
+)
 
-auth = DescopeProvider(config_url=MCP_SERVER_CONFIG_URL, base_url=MCP_SERVER_URL)
+# Descope's project-level issuer is the authorization server. Tokens for this
+# server carry its Resource identifier in `aud`.
+auth = DescopeProvider(
+    project_id=PROJECT_ID,
+    descope_base_url=DESCOPE_BASE_URL,
+    base_url=MCP_SERVER_URL,
+    token_verifier=JWTVerifier(
+        jwks_uri=f"{DESCOPE_BASE_URL}/{PROJECT_ID}/.well-known/jwks.json",
+        issuer=f"{DESCOPE_BASE_URL}/v1/apps/{PROJECT_ID}",
+        audience=RESOURCE,
+    ),
+)
 mcp = FastMCP("my-server", auth=auth)
 
 @mcp.tool()
@@ -68,16 +82,11 @@ if __name__ == "__main__":
     mcp.run(transport="http", port=8000)
 ```
 
-FastMCP serves the MCP endpoint at `/mcp`, so the protected resource metadata names `https://your-mcp-server.com/mcp` as the resource.
+The protected resource metadata names `https://your-mcp-server.com/mcp` as the resource and Descope's project-level issuer, `https://api.descope.com/v1/apps/{project_id}`, as the authorization server.
 
-## Set up your Descope MCP Server (and get your `.well-known` URL)
+## Set up your MCP server in Descope
 
-In Descope, create/configure your MCP server in **Agentic Identity Hub → MCP Servers → Settings**. Descope’s docs walk through the settings, including:
-
-- **MCP Server URL**: if set, this becomes the `aud` claim in access tokens (and should match the `mcp_server_url` you pass to this SDK).
-- **Discovery endpoints**: use the server’s discovery settings to copy the MCP Server **`.well-known` OpenID configuration URL** you pass to `DescopeProvider` as `config_url`. Pass your project's well-known URL (`https://api.descope.com/{project_id}/.well-known/openid-configuration`) to `DescopeMCP` as `well_known_url`.
-
-See: [Descope docs — MCP Server Settings](https://docs.descope.com/agentic-identity-hub/mcp-servers/settings)
+In the Descope Console, create a [Resource](https://docs.descope.com/resources) of type MCP for your server. Set its identifier to your server's MCP endpoint, such as `https://your-mcp-server.com/mcp`, and define the scopes your tools need. Descope puts the identifier in the `aud` claim of tokens for your server, so it should match `RESOURCE` in the example above.
 
 ## Token Validation
 
@@ -230,7 +239,6 @@ The SDK automatically extracts the project ID from this URL when needed.
 
 ```bash
 export DESCOPE_MCP_WELL_KNOWN_URL="https://api.descope.com/your-project-id/.well-known/openid-configuration"
-export DESCOPE_MCP_SERVER_CONFIG_URL="https://api.descope.com/v1/apps/agentic/your-project-id/your-mcp-server-id/.well-known/openid-configuration"  # For DescopeProvider
 export MCP_SERVER_URL="https://your-mcp-server.com"
 export DESCOPE_MANAGEMENT_KEY="your-management-key"  # Optional
 ```
