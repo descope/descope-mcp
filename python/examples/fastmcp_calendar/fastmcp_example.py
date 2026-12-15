@@ -21,6 +21,8 @@ if sdk_src.exists():
 
 from fastmcp import FastMCP
 from fastmcp.server.auth.providers.descope import DescopeProvider
+from fastmcp.server.auth.providers.jwt import JWTVerifier
+from fastmcp.server.dependencies import get_access_token
 
 from descope_mcp import (
     DescopeMCP,
@@ -45,28 +47,35 @@ def create_mcp_server():
     - External API calls with connection tokens
     - Public and protected tools with different scope requirements
 
-    Note: Only one FastMCP server can run per process.
-    Each server listens on stdin/stdout for MCP protocol communication.
+    Tools read the access token that DescopeProvider validated from the request,
+    so the token is never a tool argument the model can see.
     """
 
-    # Initialize Descope SDK
+    project_id = os.getenv("DESCOPE_PROJECT_ID", "your-project-id")
+    descope_base_url = os.getenv("DESCOPE_BASE_URL", "https://api.descope.com")
+    mcp_server_url = os.getenv("MCP_SERVER_URL", "https://your-mcp-server.com")
+    # The MCP server's Resource identifier in Descope. FastMCP serves MCP at /mcp.
+    resource = f"{mcp_server_url}/mcp"
+
+    # Initialize Descope SDK with the project's well-known URL
     DescopeMCP(
-        well_known_url=os.getenv(
-            "DESCOPE_MCP_WELL_KNOWN_URL",
-            "https://api.descope.com/your-project-id/.well-known/openid-configuration",
-        ),
-        mcp_server_url=os.getenv("MCP_SERVER_URL", "https://your-mcp-server.com"),
+        well_known_url=f"{descope_base_url}/{project_id}/.well-known/openid-configuration",
+        mcp_server_url=resource,
     )
 
     GOOGLE_CALENDAR_APP_ID = os.getenv("GOOGLE_CALENDAR_APP_ID", "google-calendar")
 
-    # FastMCP auth: configure Descope as the auth layer for your MCP server
+    # FastMCP auth: Descope's project-level issuer is the authorization server.
+    # Tokens for this server carry its Resource identifier in `aud`.
     auth_provider = DescopeProvider(
-        config_url=os.getenv(
-            "DESCOPE_MCP_WELL_KNOWN_URL",
-            "https://api.descope.com/your-project-id/.well-known/openid-configuration",
+        project_id=project_id,
+        descope_base_url=descope_base_url,
+        base_url=mcp_server_url,
+        token_verifier=JWTVerifier(
+            jwks_uri=f"{descope_base_url}/{project_id}/.well-known/jwks.json",
+            issuer=f"{descope_base_url}/v1/apps/{project_id}",
+            audience=resource,
         ),
-        base_url=os.getenv("MCP_SERVER_URL", "https://your-mcp-server.com"),
     )
     mcp = FastMCP(name="descope-calendar-server", auth=auth_provider)
 
@@ -78,11 +87,12 @@ def create_mcp_server():
 
     # Authenticated tool - requires valid token but no specific scopes
     @mcp.tool()
-    def authenticated_info(mcp_access_token: str) -> str:
+    def authenticated_info() -> str:
         """Get authenticated user information.
 
         Requires a valid MCP access token.
         """
+        mcp_access_token = get_access_token().token
         try:
             token_result = validate_token(mcp_access_token)
             user_id = token_result.get("sub") or token_result.get("userId")
@@ -92,8 +102,9 @@ def create_mcp_server():
 
     # Scope-protected tool - requires 'read' scope
     @mcp.tool()
-    def read_data(mcp_access_token: str) -> str:
+    def read_data() -> str:
         """Read data - requires 'read' scope."""
+        mcp_access_token = get_access_token().token
         try:
             # Validate token, require scopes, and get user ID in one call
             user_id = validate_token_require_scopes_and_get_user_id(
@@ -108,13 +119,14 @@ def create_mcp_server():
     # Google Calendar tool - requires 'calendar.read' scope and uses connection token
     @mcp.tool()
     async def get_calendar_events(
-        mcp_access_token: str, max_results: int = 10, time_min: Optional[str] = None
+        max_results: int = 10, time_min: Optional[str] = None
     ) -> str:
         """Get Google Calendar events for the authenticated user.
 
         Requires 'calendar.read' scope in the MCP access token.
         Uses Descope connection token to access Google Calendar API.
         """
+        mcp_access_token = get_access_token().token
         try:
             # Validate token, require scopes, and get user ID in one call
             user_id = validate_token_require_scopes_and_get_user_id(
@@ -198,11 +210,12 @@ def create_mcp_server():
             return json.dumps({"error": str(e), "type": type(e).__name__})
 
     @mcp.tool()
-    async def list_calendars(mcp_access_token: str) -> str:
+    async def list_calendars() -> str:
         """List user's Google Calendars.
 
         Requires 'calendar.read' scope in the MCP access token.
         """
+        mcp_access_token = get_access_token().token
         user_id = validate_token_require_scopes_and_get_user_id(
             mcp_access_token, required_scopes=["calendar.read"]
         )
@@ -212,13 +225,13 @@ def create_mcp_server():
 
 
 def main():
-    """Create and run the MCP server.
+    """Create and run the MCP server over HTTP.
 
-    Note: Only one FastMCP server can run per process.
-    Each server listens on stdin/stdout for MCP protocol communication.
+    DescopeProvider protects the HTTP transport. It serves the protected resource
+    metadata and returns a 401 that points MCP clients to Descope.
     """
     mcp = create_mcp_server()
-    mcp.run()
+    mcp.run(transport="http", port=int(os.getenv("PORT", "8000")))
 
 
 if __name__ == "__main__":
